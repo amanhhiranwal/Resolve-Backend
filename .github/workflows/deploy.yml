@@ -6,28 +6,36 @@ on:
 permissions: { contents: read }
 
 jobs:
-  test:
+  sqlite:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:14 # as on the server
-        env: { POSTGRES_PASSWORD: only-for-this-test }
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 2s --health-retries 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - name: Test on SQLite
-        run: npm test
-      - name: Test on PostgreSQL
-        run: npm test
-        env: { TEST_POSTGRES: "postgres://postgres:only-for-this-test@localhost:5432/postgres" }
+      - run: npm test
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The same system and database tools as the Dockerfile: copies made by newer tools can't
+    # always be put back into an older PostgreSQL.
+    container: node:24-bookworm-slim
+    services:
+      database:
+        image: postgres:14 # as on the server
+        env: { POSTGRES_PASSWORD: only-for-this-test }
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 15
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends postgresql-client
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npm test
+        env: { TEST_POSTGRES: "postgres://postgres:only-for-this-test@database:5432/postgres" }
 
   deploy:
-    needs: test
+    needs: [sqlite, postgres]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency: { group: deploy, cancel-in-progress: false }
