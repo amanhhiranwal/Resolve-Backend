@@ -1,0 +1,45 @@
+# The app on a server, with HTTPS. Start it with `npm run deploy`; see "On a server" in README.md.
+name: rise-lite
+
+services:
+  app:
+    build:
+      context: .
+      additional_contexts:
+        frontend: ../frontend # the editor's repository, beside this one
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    env_file:
+      - path: .env
+        format: raw # so a $ in a password stays as it is
+    environment: # these win over .env
+      HOST: 0.0.0.0 # inside Docker only: no port is open to the outside
+      PORT: 4321
+      DB_FILE: /data/rise-lite.db
+      BACKUP_DIR: /data/backups
+      MEDIA_DIR: /data/media
+      SECURE_COOKIES: "true"
+      TRUST_PROXY: "true"
+    volumes:
+      - data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: &logging
+      options: { max-size: 10m, max-file: "10" }
+
+  https:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env, such as courses.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    logging: *logging
+
+volumes:
+  data:
+  certificates:

@@ -1,0 +1,10 @@
+# Secrets, people's data and installed packages never go into the image.
+node_modules
+dist
+.env
+.env.*
+data
+projects
+tests
+.git
+.DS_Store
