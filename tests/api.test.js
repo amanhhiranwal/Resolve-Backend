@@ -363,7 +363,10 @@ test('projects go to whoever has the least work, and only that person sees them'
   assert.deepEqual([got(first).length, got(second).length], [2, 2]);
 
   const mine = (await first.as('GET', '/api/my-work')).body.now;
-  assert.deepEqual(mine.map((p) => p.id), got(first).map((p) => p.id), 'their own only, the oldest first');
+  assert.deepEqual(mine.map((p) => p.id).sort(), got(first).map((p) => p.id).sort(), 'their own only');
+  // Sent together, they may have arrived in any order; what counts is when each was created.
+  const created = new Map((await admin('GET', '/api/report')).body.projects.map((p) => [p.id, p.createdAt]));
+  assert.deepEqual(mine.map((p) => created.get(p.id)), mine.map((p) => created.get(p.id)).sort(), 'the oldest first');
   assert.equal((await first.as('GET', `/api/projects/${got(second)[0].id}`)).status, 404);
 
   // Choosing somebody still works.

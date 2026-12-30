@@ -12,9 +12,9 @@ export const findPlaces = () => database.all('SELECT id, stage_id FROM projects 
 
 // Everything for a Super Admin; otherwise the projects whose team the person is on.
 export function findVisibleTo(user) {
-  if (user.role === 'superAdmin') return database.all('SELECT * FROM projects ORDER BY created_at');
+  if (user.role === 'superAdmin') return database.all('SELECT * FROM projects ORDER BY created_at, rowid');
   return database.all(
-    `SELECT p.* FROM projects p JOIN project_members m ON m.project_id = p.id WHERE m.user_id = ? ORDER BY p.created_at`, user.id
+    `SELECT p.* FROM projects p JOIN project_members m ON m.project_id = p.id WHERE m.user_id = ? ORDER BY p.created_at, p.rowid`, user.id
   );
 }
 

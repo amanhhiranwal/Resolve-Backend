@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import { database } from '../../database/index.js';
 
-export const findAll = () => database.all('SELECT * FROM submodules ORDER BY created_at');
+export const findAll = () => database.all('SELECT * FROM submodules ORDER BY created_at, id');
 export const findById = (id) => database.get('SELECT * FROM submodules WHERE id = ?', id);
 
 export async function create({ moduleId, name, userId }) {
