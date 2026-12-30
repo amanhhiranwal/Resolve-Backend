@@ -1,0 +1,28 @@
+{
+  "name": "rise-lite-backend",
+  "version": "0.4.0",
+  "description": "rise-lite API: accounts, approval workflow, reports, courses, media, preview and SCORM/xAPI/Web export.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "setup": "node scripts/create-env.js",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restore.js",
+    "reset-password": "node scripts/reset-password.js",
+    "seed:demo": "node scripts/seed-demo.js",
+    "test": "node --test tests/*.test.js",
+    "export": "node scripts/export-default.js"
+  },
+  "dependencies": {
+    "archiver": "^8.0.0",
+    "express": "^4.21.2",
+    "multer": "^2.5.0"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "overrides": {
+    "minimatch": "^11.0.22"
+  }
+}
