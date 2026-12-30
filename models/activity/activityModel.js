@@ -33,8 +33,8 @@ export async function search({ visibleTo, search = '', kind, personId, from, to,
   if (from) only('a.created_at >= ?', from);
   if (to) only('a.created_at < ?', to);
   for (const word of search.split(/\s+/).filter(Boolean).slice(0, 10)) {
-    only(`(p.name || ' ' || m.name || ' ' || COALESCE(u.name, '') || ' ' || COALESCE(a.message, '') || ' ' ||
-      COALESCE(a.from_label, '') || ' ' || COALESCE(a.to_label, '')) LIKE ? ESCAPE '\\'`, `%${word.replace(/[\\%_]/g, '\\$&')}%`);
+    only(`LOWER(p.name || ' ' || m.name || ' ' || COALESCE(u.name, '') || ' ' || COALESCE(a.message, '') || ' ' ||
+      COALESCE(a.from_label, '') || ' ' || COALESCE(a.to_label, '')) LIKE LOWER(?) ESCAPE '\\'`, `%${word.replace(/[\\%_]/g, '\\$&')}%`);
   }
   const source = `FROM activity a JOIN projects p ON p.id = a.project_id JOIN modules m ON m.id = p.module_id
     LEFT JOIN users u ON u.id = a.user_id ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`;

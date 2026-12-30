@@ -4,7 +4,7 @@ import { badRequest } from './httpErrors.js';
 
 export function text(value, label, { max = 200, required = true } = {}) {
   if (value !== undefined && value !== null && typeof value !== 'string') throw badRequest(`${label} must be text.`);
-  const clean = (value || '').trim();
+  const clean = (value || '').replaceAll('\0', '').trim(); // PostgreSQL can't store that character
   if (required && !clean) throw badRequest(`${label} is needed.`);
   if (clean.length > max) throw badRequest(`${label} can be at most ${max} characters.`);
   return clean;

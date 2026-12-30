@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Installs one commit of the backend or the frontend, and puts the version before back if the
+# new one doesn't start. GitHub Actions runs it over SSH; its key can run nothing else.
+#
+#   resolve-deploy "backend <commit>"
+set -euo pipefail
+cd /var/www/masters-resolve
+stop() { echo "$1" >&2; exit 1; }
+
+[[ "${1:-}" =~ ^(backend|frontend)\ ([0-9a-f]{40})$ ]] || stop 'Say which commit: "backend <commit>" or "frontend <commit>"'
+part=${BASH_REMATCH[1]} commit=${BASH_REMATCH[2]}
+
+exec 9>/run/lock/resolve-deploy.lock
+flock -w 900 9 || stop 'Another deployment is still busy.'
+
+git -C "$part" fetch --quiet origin main
+git -C "$part" merge-base --is-ancestor "$commit" origin/main || stop "$commit isn't on the main branch."
+before=$(git -C "$part" rev-parse HEAD)
+old_image=$(docker image inspect --format '{{.Id}}' masters-resolve:current 2>/dev/null || true)
+
+start() { docker compose build --quiet app && docker compose up --detach --wait --wait-timeout 90 app; }
+
+if [[ -n "$(docker compose ps --quiet --status running app)" ]]; then
+  docker compose exec -T app npm run --silent backup || stop 'The database could not be copied, so nothing was changed.'
+fi
+
+git -C "$part" checkout --quiet --force --detach "$commit"
+if ! start; then
+  docker compose logs --tail 30 --no-log-prefix app >&2 || true
+  echo "The new version didn't start. Putting $part back to $before." >&2
+  git -C "$part" checkout --quiet --force --detach "$before"
+  start || stop 'The version before did not start either. Look at: docker compose logs app'
+  exit 1
+fi
+
+new_image=$(docker image inspect --format '{{.Id}}' masters-resolve:current)
+if [[ -n "$old_image" && "$old_image" != "$new_image" ]]; then docker image rm "$old_image" >/dev/null 2>&1 || true; fi
+echo "$part ${commit:0:7} is live."

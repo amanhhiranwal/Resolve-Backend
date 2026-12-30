@@ -4,11 +4,11 @@ import { database } from '../../database/index.js';
 
 const normalEmail = (email) => String(email).trim().toLowerCase();
 
-export const findAll = () => database.all('SELECT * FROM users ORDER BY name COLLATE NOCASE');
+export const findAll = () => database.all('SELECT * FROM users ORDER BY LOWER(name)');
 export const findById = (id) => database.get('SELECT * FROM users WHERE id = ?', id);
 export const findByEmail = (email) => database.get('SELECT * FROM users WHERE email = ?', normalEmail(email));
 
-export const findByRole = (role) => database.all('SELECT * FROM users WHERE role = ? ORDER BY name COLLATE NOCASE', role);
+export const findByRole = (role) => database.all('SELECT * FROM users WHERE role = ? ORDER BY LOWER(name)', role);
 
 export async function count() {
   const row = await database.get('SELECT COUNT(*) AS total FROM users');

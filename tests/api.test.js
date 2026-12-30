@@ -5,11 +5,13 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { onPostgres, testDatabase } from './helpers/testDatabase.js';
 
 const PORT = 4397;
 const BASE = `http://127.0.0.1:${PORT}`;
 const PASSWORD = 'test-password-1';
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'rise-test-'));
+const database = await testDatabase(folder, 'api');
 let server;
 
 // A signed-in browser: keeps its own cookie.
@@ -37,7 +39,7 @@ before(async () => {
     cwd: path.join(import.meta.dirname, '..'),
     env: {
       ...process.env, RISE_ENV_FILE: '/dev/null/none', HOST: '127.0.0.1', PORT, ADMIN_EMAIL: 'admin@test', ADMIN_PASSWORD: PASSWORD,
-      DB_FILE: path.join(folder, 'test.db'), MEDIA_DIR: path.join(folder, 'media')
+      ...database.env, MEDIA_DIR: path.join(folder, 'media')
     }
   });
   await new Promise((resolve, reject) => {
@@ -53,8 +55,9 @@ before(async () => {
   }
   moduleId = (await admin('POST', '/api/modules', { name: 'Module' })).body.module.id;
 });
-after(() => {
-  server.kill();
+after(async () => {
+  await new Promise((resolve) => { server.once('exit', resolve); server.kill(); });
+  await database.remove();
   fs.rmSync(folder, { recursive: true, force: true });
 });
 
@@ -230,10 +233,12 @@ test('only the role of the current step can save the course or add files to it',
 });
 
 test('a save sent together with a hand-over never changes the course after it has moved', async () => {
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(path.join(folder, 'test.db'));
-  db.exec(`PRAGMA busy_timeout = 5000; CREATE TABLE late (id TEXT);
-    CREATE TRIGGER note_late AFTER UPDATE OF course_json ON projects WHEN OLD.stage_id <> 'content' BEGIN INSERT INTO late VALUES (OLD.id); END;`);
+  await database.exec('CREATE TABLE late (id TEXT)');
+  const [before, action] = onPostgres
+    ? ["CREATE FUNCTION note_late() RETURNS trigger AS 'BEGIN INSERT INTO late VALUES (OLD.id); RETURN NULL; END' LANGUAGE plpgsql;", 'EXECUTE FUNCTION note_late()']
+    : ['', 'BEGIN INSERT INTO late VALUES (OLD.id); END'];
+  await database.exec(`${before} CREATE TRIGGER note_late AFTER UPDATE OF course_json ON projects
+    ${onPostgres ? 'FOR EACH ROW ' : ''}WHEN (OLD.stage_id <> 'content') ${action};`);
   try {
     for (let i = 0; i < 40; i++) {
       const { id } = await newProject();
@@ -242,10 +247,9 @@ test('a save sent together with a hand-over never changes the course after it ha
       assert.equal(moved.status, 200);
       assert.ok([200, 403].includes(saved.status));
     }
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM late').get().n, 0);
+    assert.equal(Number((await database.get('SELECT COUNT(*) AS n FROM late')).n), 0);
   } finally {
-    db.exec('DROP TRIGGER note_late; DROP TABLE late;');
-    db.close();
+    await database.exec(`DROP TRIGGER note_late${onPostgres ? ' ON projects' : ''}; DROP TABLE late;`);
   }
 });
 

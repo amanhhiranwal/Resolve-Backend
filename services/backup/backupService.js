@@ -1,11 +1,13 @@
-// Copies of the database. A copy is made while people work, is checked, and only then gets its
+// Copies of a SQLite database; postgresBackup.js makes those of PostgreSQL. A copy is made while people work, is checked, and only then gets its
 // name, so a file in the backups folder is always complete.
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { config } from '../../config/config.js';
 
-const DAILY = /^daily-\d{4}-\d{2}-\d{2}\.db$/;
-export const dailyName = (date = new Date()) => `daily-${date.toLocaleDateString('en-CA')}.db`; // YYYY-MM-DD
+const DAILY = /^daily-\d{4}-\d{2}-\d{2}\.(db|dump)$/;
+export const EXTENSION = config.database.usesPostgres ? '.dump' : '.db';
+export const dailyName = (date = new Date()) => `daily-${date.toLocaleDateString('en-CA')}${EXTENSION}`; // YYYY-MM-DD
 
 export function copyDatabase(db, folder, name) {
   fs.mkdirSync(folder, { recursive: true, mode: 0o700 });

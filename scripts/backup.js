@@ -5,10 +5,19 @@
 import { DatabaseSync } from 'node:sqlite';
 import { config } from '../config/config.js';
 import { copyDatabase, dailyName, removeOldBackups } from '../services/backup/backupService.js';
+import { copyPostgres } from '../services/backup/postgresBackup.js';
 
-const { file, backupDir, backupsKept } = config.database;
-const db = new DatabaseSync(file, { readOnly: true });
-db.exec('PRAGMA busy_timeout = 5000');
-console.log('Copied the database to', copyDatabase(db, backupDir, dailyName()));
-db.close();
+const { file, backupDir, backupsKept, usesPostgres } = config.database;
+
+function copySqlite() {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    db.exec('PRAGMA busy_timeout = 5000');
+    return copyDatabase(db, backupDir, dailyName());
+  } finally {
+    db.close();
+  }
+}
+
+console.log('Copied the database to', usesPostgres ? copyPostgres(backupDir, dailyName()) : copySqlite());
 removeOldBackups(backupDir, backupsKept);

@@ -22,6 +22,7 @@ export const config = {
   host: env.HOST || '127.0.0.1',
   port: number('PORT', 4321),
   database: {
+    usesPostgres: !!env.DB_HOST,
     file: folder('DB_FILE', 'data/rise-lite.db'),
     readers: number('DB_POOL_SIZE', 4),
     backupDir: folder('BACKUP_DIR', path.join(path.dirname(env.DB_FILE || 'data/rise-lite.db'), 'backups')),
@@ -38,6 +39,10 @@ export const config = {
 };
 
 // Read only where they're needed, so they never travel with the rest of the settings.
+export function postgresSettings() {
+  for (const name of ['DB_USER', 'DB_PASSWORD', 'DB_NAME']) if (!env[name]) throw new Error(`DB_HOST is set in .env, so ${name} is needed too`);
+  return { host: env.DB_HOST, port: number('DB_PORT', 5432), user: env.DB_USER, password: env.DB_PASSWORD, database: env.DB_NAME };
+}
 export const firstAdmin = () => ({
   name: env.ADMIN_NAME || 'Super Admin',
   email: (env.ADMIN_EMAIL || '').trim().toLowerCase(),

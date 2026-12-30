@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { DatabaseSync } from 'node:sqlite';
+import { onPostgres, testDatabase } from './helpers/testDatabase.js';
 
 const PORT = '4398';
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -14,9 +14,11 @@ const PASSWORD = 'first-password';
 const backend = path.join(import.meta.dirname, '..');
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'rise-operations-'));
 const backups = path.join(folder, 'backups');
+const database = await testDatabase(folder, 'operations');
+const type = onPostgres ? 'dump' : 'db';
 const env = {
   PATH: process.env.PATH, NODE_ENV: 'production', RISE_ENV_FILE: '/dev/null/none', HOST: '127.0.0.1', PORT,
-  ADMIN_EMAIL: 'boss@test', ADMIN_PASSWORD: PASSWORD, DB_FILE: path.join(folder, 'test.db'),
+  ADMIN_EMAIL: 'boss@test', ADMIN_PASSWORD: PASSWORD, ...database.env, BACKUP_DIR: backups,
   MEDIA_DIR: path.join(folder, 'media'), BACKUPS_KEPT: '2', SECURE_COOKIES: 'true', TRUST_PROXY: 'true'
 };
 let server;
@@ -40,7 +42,7 @@ const signIn = async (password) => {
 };
 
 before(start);
-after(async () => { await stop(); fs.rmSync(folder, { recursive: true, force: true }); });
+after(async () => { await stop(); await database.remove(); fs.rmSync(folder, { recursive: true, force: true }); });
 
 test('a production server keeps cookies to https, and asks the first person for a new password', async () => {
   const { status, cookie, body } = await signIn(PASSWORD);
@@ -70,19 +72,18 @@ test('broken addresses and missing files get a plain answer, not a server error 
 
 test('a backup can be made while the server runs, old ones go, and it can be restored', async () => {
   fs.mkdirSync(backups, { recursive: true });
-  for (const name of ['daily-2020-01-01.db', 'daily-2020-01-02.db', 'before-version-4-1.db']) fs.writeFileSync(path.join(backups, name), '');
-  assert.equal(script('backup').status, 0);
+  for (const name of [`daily-2020-01-01.${type}`, `daily-2020-01-02.${type}`, 'before-version-4-1.db']) fs.writeFileSync(path.join(backups, name), '');
+  const made = script('backup');
+  assert.equal(made.status, 0, made.stderr);
   const names = fs.readdirSync(backups).sort();
   assert.equal(names.length, 3, names.join());
-  assert.deepEqual(names.slice(0, 2), ['before-version-4-1.db', 'daily-2020-01-02.db']);
+  assert.deepEqual(names.slice(0, 2), ['before-version-4-1.db', `daily-2020-01-02.${type}`]);
   const today = names[2];
 
   assert.match(script('restore', today).stderr, /in use/, 'refused while the server runs');
   await stop();
-  const db = new DatabaseSync(env.DB_FILE);
-  db.exec('DELETE FROM users');
-  db.close();
-  assert.notEqual(script('restore', 'daily-2020-01-02.db').status, 0, 'a file that isn’t a database is refused');
+  await database.exec('DELETE FROM users');
+  assert.notEqual(script('restore', `daily-2020-01-02.${type}`).status, 0, 'a file that isn’t a database is refused');
   const restored = script('restore', today);
   assert.equal(restored.status, 0, restored.stderr);
   await start();
@@ -101,13 +102,12 @@ test('someone locked out gets a temporary password', async () => {
 });
 
 test('a database from a newer version isn’t opened', async () => {
-  const file = path.join(folder, 'newer.db');
-  const db = new DatabaseSync(file);
-  db.exec('PRAGMA user_version = 999');
-  db.close();
-  const { status, stderr } = spawnSync(process.execPath, ['server.js'], { cwd: backend, env: { ...env, DB_FILE: file, PORT: '4399' }, encoding: 'utf8', timeout: 10_000 });
+  const newer = await testDatabase(folder, 'newer');
+  await newer.exec(onPostgres ? 'CREATE TABLE schema_version (version INTEGER); INSERT INTO schema_version VALUES (999)' : 'PRAGMA user_version = 999');
+  const { status, stderr } = spawnSync(process.execPath, ['server.js'], { cwd: backend, env: { ...env, ...newer.env, PORT: '4399' }, encoding: 'utf8', timeout: 10_000 });
   assert.notEqual(status, 0);
   assert.match(stderr, /newer version/);
+  await newer.remove();
 });
 
 test('a course inside another website’s page still starts, and finds an LMS that answers true', () => {

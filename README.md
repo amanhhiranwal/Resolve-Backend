@@ -42,14 +42,18 @@ All settings live in **`backend/.env`**, and nowhere else. [`backend/.env.exampl
 explains each one. The file is ignored by git, readable only by you, and never sent to the browser.
 [`backend/config/config.js`](config/config.js) is the only code that reads it.
 
-The database is a SQLite file. SQLite has no user name or password of its own: whoever can read the file
+**Two kinds of database.** With `DB_HOST` in `.env`, the data is kept in PostgreSQL 14 or newer, in the database
+`DB_NAME`, which must exist. Without it, in a SQLite file, which needs no setup. `database/` answers the same calls
+for both. Only one server may use a database at a time. Data isn’t moved from one kind to the other.
+
+SQLite has no user name or password of its own: whoever can read the file
 can read the data, so `.env` holds its location and the server keeps the file readable only by you.
 
 **Many people at once.** The database is opened once, when the server starts, through a connection pool
 ([`connectionPool.js`](database/connectionPool.js)): several connections that read at the same
 moment (`DB_POOL_SIZE`, 4 by default) and one that writes. SQLite allows one write at a time, so writes
-wait their turn for a few milliseconds. That suits a team; for hundreds of people saving at once, move to
-PostgreSQL. Only `database/` and the SQL in `models/` would change.
+wait their turn for a few milliseconds. PostgreSQL works the same way here, so that rules such as “there is always
+a Super Admin” hold ([`postgresPool.js`](database/postgresPool.js)).
 
 ## Roles
 
@@ -162,6 +166,25 @@ editor keeps their changes and tries again. To go back a version, restore the co
 **Without Docker,** run `npm run build` in `frontend`, then in `backend` `NODE_ENV=production npm start` under something that restarts it,
 behind a proxy with HTTPS that passes on the `Host` header. Set `HOST=127.0.0.1`, `SECURE_COOKIES=true` and
 `TRUST_PROXY=true`. If other sign-ins show the proxy’s address in the log, `TRUST_PROXY` is off.
+
+### On a server that also runs other sites
+
+[`deploy/`](deploy) is for a server where nginx and PostgreSQL already run, and every push to `main` goes live by
+itself. In both repositories, GitHub Actions ([`deploy.yml`](.github/workflows/deploy.yml)) runs the tests, and then
+asks the server to install that commit. The key it uses can do nothing else.
+
+On the server, [`resolve-deploy`](deploy/resolve-deploy) copies the database, builds the new version, starts it, and
+waits until it answers. If it doesn’t, the version before is put back and the pipeline turns red. To go back later,
+re-run the pipeline of an older commit; the database stays as it is.
+
+| | |
+| --- | --- |
+| Everything | `/var/www/masters-resolve`: `.env`, `data/media`, `data/backups`, and both repositories |
+| Commands | in that folder: `docker compose logs -f app`, `docker compose exec app npm run backup` |
+| Address | [`nginx.conf`](deploy/nginx.conf), once a domain points to the server. Until then the app answers only on the server itself |
+| GitHub secrets | `DEPLOY_KEY`, `DEPLOY_HOST`, `DEPLOY_KNOWN_HOSTS` |
+
+`compose.yaml` and `resolve-deploy` on the server are copies owned by root: a push can’t change them.
 
 ### Backups
 
@@ -390,6 +413,7 @@ print window.
 - **Workflow step:** no code needed, use the Workflow page.
 - **Role:** add it to `ROLES` in [`workflowService.js`](services/workflow/workflowService.js) and in [`format.js`](https://github.com/amanhhiranwal/Resolve-Frontend/blob/main/src/format.js), then give it
   steps on the Workflow page.
-- **Database change:** add a step to the list of upgrades in
-  [`database/migrations.js`](database/migrations.js); it runs once, after a backup.
+- **Database change:** add a step to the list of upgrades in both
+  [`database/migrations.js`](database/migrations.js) and [`database/postgresMigrations.js`](database/postgresMigrations.js);
+  it runs once. SQL in `models/` has to suit both databases: the pipeline runs the tests on each.
 - **cmi5:** add a manifest template and a driver in `backend/runtime/scorm-api.js`.

@@ -1,0 +1,34 @@
+# The app on a server that already has nginx and PostgreSQL. Lives in /var/www/masters-resolve,
+# beside .env, data/, backend/ and frontend/. See "On a server that also runs other sites" in README.md.
+name: masters-resolve
+
+services:
+  app:
+    image: masters-resolve:current
+    build:
+      context: ./backend
+      additional_contexts:
+        frontend: ./frontend
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    network_mode: host # to reach PostgreSQL on localhost
+    user: ${APP_USER:?Set APP_USER in .env to the owner of data/, as uid:gid}
+    env_file:
+      - path: .env
+        format: raw
+    environment: # these win over .env
+      HOST: 127.0.0.1 # only this server can reach it; people come in through nginx
+      PORT: 4321
+      DB_FILE: /data/unused.db
+      BACKUP_DIR: /data/backups
+      MEDIA_DIR: /data/media
+      SECURE_COOKIES: "true"
+      TRUST_PROXY: "true"
+    volumes:
+      - ./data:/data
+    mem_limit: 2g # the other sites need their share
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      options: { max-size: 10m, max-file: "10" }

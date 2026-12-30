@@ -1,5 +1,6 @@
-// Creates the database's tables, and upgrades older ones. Runs once, when the server starts,
-// before the connection pool is opened.
+// SQLite: creates the database's tables, and upgrades older ones. Runs once, when the server starts,
+// before the connection pool is opened. postgresMigrations.js does the same for PostgreSQL: a
+// change to the tables goes into both.
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
