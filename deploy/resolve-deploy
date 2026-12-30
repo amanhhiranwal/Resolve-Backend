@@ -10,6 +10,19 @@ stop() { echo "$1" >&2; exit 1; }
 [[ "${1:-}" =~ ^(backend|frontend)\ ([0-9a-f]{40})$ ]] || stop 'Say which commit: "backend <commit>" or "frontend <commit>"'
 part=${BASH_REMATCH[1]} commit=${BASH_REMATCH[2]}
 
+# The work goes on by itself, so a connection that drops can't stop it halfway. This only watches.
+if [[ -z "${RESOLVE_DEPLOY_LOG:-}" ]]; then
+  mkdir -p -m 700 /var/log/resolve-deploy
+  export RESOLVE_DEPLOY_LOG="/var/log/resolve-deploy/$(date +%Y%m%d-%H%M%S)-$part-${commit:0:7}-$$.log"
+  touch "$RESOLVE_DEPLOY_LOG"
+  setsid "$0" "$1" </dev/null >"$RESOLVE_DEPLOY_LOG" 2>&1 &
+  worker=$!
+  tail --pid="$worker" --lines=+1 --follow "$RESOLVE_DEPLOY_LOG" || true
+  wait "$worker"
+  exit
+fi
+find /var/log/resolve-deploy -name '*.log' -mtime +90 -delete
+
 exec 9>/run/lock/resolve-deploy.lock
 flock -w 900 9 || stop 'Another deployment is still busy.'
 
